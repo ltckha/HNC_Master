@@ -5174,6 +5174,14 @@ function labelQrDuPhong_(code, size) {
   return c ? 'https://giayhainancy.vn/product/' + c + (size ? '?s=' + size : '') : '';
 }
 
+/** 12/12 (anh Kha): QR tem luôn kèm size để app quét QR ra đúng mã + size — web_url + ?s=<size> (đã có ? thì &s=);
+ *  không size / link đã có s= → giữ nguyên. Như main.py label_qr_kem_size và web label_queue.ts. */
+function labelQrKemSize_(url, size) {
+  const u = String(url || '').trim(), sz = String(size || '').trim();
+  if (!u || !sz || /[?&]s=/.test(u)) return u;
+  return u + (u.indexOf('?') !== -1 ? '&' : '?') + 's=' + sz;
+}
+
 /** 1 dòng tem: QR = web_url (trống → labelQrDuPhong_), Tên = product_name, giá bán dạng "450.000 đ" (như main.py). */
 function labelRecord_(x) {
   const sp = sheetValues_('SANPHAM');
@@ -5191,7 +5199,7 @@ function labelRecord_(x) {
   const p = MEMO.__labelSp[x.code] || {};
   const color = String(x.color || p.color || '').trim();
   const priceNum = moneyValue_(p.price);
-  return { 'QR code': String(p.url || '').trim() || labelQrDuPhong_(x.code, x.size), 'Tên': String(p.name || '').trim(), 'Màu': color, 'Size': x.size,
+  return { 'QR code': String(p.url || '').trim() ? labelQrKemSize_(p.url, x.size) : labelQrDuPhong_(x.code, x.size), 'Tên': String(p.name || '').trim(), 'Màu': color, 'Size': x.size,
     'Size Color': x.size && color ? color + ' (Size ' + x.size + ')' : (color || 'Size ' + x.size), 'F6': Math.max(1, Math.round(x.qty)),
     'Code128': x.code + x.size, 'Gía': priceNum > 0 ? String(priceNum).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' đ' : String(p.price || '') };
 }

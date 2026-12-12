@@ -253,6 +253,15 @@ def label_qr_du_phong(code, size=''):
     return f"https://giayhainancy.vn/product/{code}" + (f"?s={size}" if size else '') if code else ''
 
 
+def label_qr_kem_size(url, size=''):
+    """12/12 (anh Kha): QR tem luôn kèm size để app quét QR ra đúng mã + size — web_url + ?s=<size> (đã có ? thì &s=).
+    Không size / link đã có s= → giữ nguyên. Như bot labelQrKemSize_ và web label_queue.ts."""
+    url, size = str(url or '').strip(), str(size or '').strip()
+    if not url or not size or re.search(r'[?&]s=', url):
+        return url
+    return url + ('&' if '?' in url else '?') + 's=' + size
+
+
 def label_record(rec, product_map):
     """1 dòng tem từ 1 dòng NHAP: QR = web_url, Tên = product_name, giá bán dạng "450.000 đ", F6 = số tem (= số lượng)."""
     pcode = str(rec.get('product_code', '')).strip()
@@ -270,7 +279,8 @@ def label_record(rec, product_map):
     raw_price = sp_info.get('product_price') or rec.get('Giá', '')
     num_p = parse_number(raw_price)
     price_str = f"{int(num_p):,} đ".replace(",", ".") if num_p > 0 else str(raw_price)
-    qr = sp_info.get('web_url') or rec.get('QR code', '') or label_qr_du_phong(pcode, sz)
+    web_url = str(sp_info.get('web_url') or '').strip()
+    qr = label_qr_kem_size(web_url, sz) if web_url else (rec.get('QR code', '') or label_qr_du_phong(pcode, sz))
     return {'QR code': qr, 'Tên': pname, 'Màu': pcolor, 'Size': sz,
             'Size Color': scolor, 'F6': f6, 'Code128': f"{pcode}{sz}" if sz else pcode, 'Gía': price_str}
 
