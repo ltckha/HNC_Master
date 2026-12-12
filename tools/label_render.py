@@ -11,6 +11,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 LABEL_ID = '62x29'          # brother_ql: nhãn cắt sẵn 62 × 29 mm
 DOTS = (696, 271)           # vùng in của nhãn 62x29 ở 300 dpi (brother_ql dots_printable)
+GIAY_NHO = '23x23'          # tem nhỏ dán phụ 23 × 23 mm (DK-11221), anh Kha 12/12 — lệnh web có "giay":"23x23"
+DOTS_NHO = (202, 202)       # vùng in nhãn 23x23 (brother_ql dots_printable)
+GIAY = {LABEL_ID: (62, 'DK-11209'), GIAY_NHO: (23, 'DK-11221')}  # khổ giấy → bề rộng cuộn (mm, máy in báo) + mã cuộn
 PAPER_PT = (175.7, 81.8)    # khung mẫu P-touch
 FONT_PATHS = [('/System/Library/Fonts/Helvetica.ttc', 1), ('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 0)]  # chữ đậm (anh Kha 18/10)
 
@@ -197,8 +200,35 @@ def _render_new(rec, kho, mau):
     return img.point(lambda v: 0 if v < 128 else 255, '1')
 
 
+def _render_23(rec):
+    """Tem nhỏ 23×23 (anh Kha 12/12, khớp xem trước web): QR phiên bản 4 mức M, 4 điểm / ô = 132 px, căn giữa ngang,
+    cách mép trên 6 · dưới: Code128 (mã liền size) chữ đậm, cỡ 40 thu dần cho vừa rộng 194, chân chữ cách đáy 8."""
+    import segno
+    W, H = DOTS_NHO
+    img = Image.new('L', DOTS_NHO, 255)
+    d = ImageDraw.Draw(img)
+    qr = str(rec.get('QR code', '')).strip()
+    code = str(rec.get('Code128', '')).strip()
+    if qr:
+        q = segno.make(qr, error='m', version=4, boost_error=False)
+        x0 = (W - 33 * 4) // 2
+        for y, row in enumerate(q.matrix):
+            for x, on in enumerate(row):
+                if on:
+                    d.rectangle([x0 + x * 4, 6 + y * 4, x0 + x * 4 + 3, 6 + y * 4 + 3], fill=0)
+    if code:
+        for s in range(40, 15, -2):  # như web: 40 → 16, bước 2
+            f = _font(s)
+            if d.textlength(code, font=f) <= W - 8:
+                break
+        d.text((W // 2, H - 8), code, font=f, fill=0, anchor='ms')  # 'ms' = giữa ngang, chân chữ (baseline)
+    return img.point(lambda v: 0 if v < 128 else 255, '1')
+
+
 def render_label(rec, kho='', mau=None):
     mau = mau or MAU_MAC_DINH
+    if mau == GIAY_NHO:
+        return _render_23(rec)
     if mau == 'QR':
         return _render_qr(rec)
     if mau in ('A', 'B', 'C'):

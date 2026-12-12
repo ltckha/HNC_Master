@@ -89,6 +89,29 @@ def wait_done(printer, timeout):
     return f'máy in không báo xong sau {int(timeout)} giây'
 
 
+def media_check(printer, giay, timeout=3.0):
+    """Hỏi máy khổ cuộn đang lắp (ESC i S → byte 10 = bề rộng mm). Trả '' nếu khớp / không đọc được (giữ như cũ),
+    chuỗi lỗi nếu lệch (12/12: lệnh 23x23 mà máy lắp cuộn 62 hoặc ngược lại → không in)."""
+    from brother_ql.reader import interpret_response
+    want, cuon = label_render.GIAY[giay]
+    printer.write(STATUS_REQ)
+    start = time.time()
+    while time.time() - start < timeout:
+        data = printer.read()
+        if not data:
+            time.sleep(0.05)
+            continue
+        try:
+            w = interpret_response(data)['media_width']
+        except (ValueError, NameError):
+            continue
+        if w and w != want:
+            ten = giay.replace('x', '×')
+            return f'Thay cuộn {ten} ({cuon}) rồi bấm In lại'
+        return ''
+    return ''
+
+
 def find_printer():
     """Địa chỉ USB của QL-700 (brother_ql + pyusb). None nếu không thấy."""
     from brother_ql.backends.helpers import discover
@@ -97,8 +120,12 @@ def find_printer():
     return devs[0]['identifier'].split('_')[0] if devs else None
 
 
-def print_records(records, kho, dry=False, mau=None, out_dir='/tmp'):
-    """In các dòng tem (mỗi dòng in F6 tờ). mau = mẫu tem (mặc định label_render.MAU_MAC_DINH). dry → chỉ lưu PNG. Trả {ok, so_tem, loi}."""
+def print_records(records, kho, dry=False, mau=None, out_dir='/tmp', giay=None):
+    """In các dòng tem (mỗi dòng in F6 tờ). mau = mẫu tem (mặc định label_render.MAU_MAC_DINH). dry → chỉ lưu PNG. Trả {ok, so_tem, loi}.
+    giay='23x23' → tem nhỏ dán phụ (DK-11221, mẫu '23x23'); không có → 62×29 như cũ. Máy lắp cuộn khác khổ → không in."""
+    giay = label_render.GIAY_NHO if giay == label_render.GIAY_NHO else label_render.LABEL_ID
+    if giay == label_render.GIAY_NHO:
+        mau = label_render.GIAY_NHO
     images, names, codes = [], [], []
     for r in records:
         try:
@@ -133,11 +160,17 @@ def print_records(records, kho, dry=False, mau=None, out_dir='/tmp'):
     except Exception as e:
         return {'ok': False, 'so_tem': total, 'loi': f'không mở được máy in: {e}'}
     try:
+        try:
+            loi = media_check(printer, giay)
+        except Exception:
+            loi = ''  # không hỏi được khổ cuộn → in như cũ
+        if loi:
+            return {'ok': False, 'so_tem': total, 'loi': loi, 'bo': True}  # chưa gửi tem; không giữ lệnh, chờ bấm In lại
         for a in range(0, total, BATCH_MAX):
             part = images[a:a + BATCH_MAX]
             last = a + BATCH_MAX >= total
             qlr = batch_raster(MODEL, len(part), CAT == 'moi_tem')
-            instructions = convert(qlr=qlr, images=part, label=label_render.LABEL_ID, rotate='0', threshold=70.0,
+            instructions = convert(qlr=qlr, images=part, label=giay, rotate='0', threshold=70.0,
                                    dither=False, compress=False, red=False, dpi_600=False, hq=True,
                                    cut=last or CAT == 'moi_tem')
             try:
@@ -248,7 +281,7 @@ def process_job(lenh_txt, dry=False, web=False):
     if expired:
         res = {'ok': False, 'so_tem': int(req.get('so_tem') or 0), 'loi': f'yêu cầu in quá {MAX_AGE_MIN} phút chưa in được, đã bỏ — bấm In tem lại'}
     else:
-        res = print_records(records, kho, dry=dry)
+        res = print_records(records, kho, dry=dry, giay=req.get('giay'))
     result = {'luc': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'kho': kho, 'yeu_cau_luc': req.get('luc', ''), 'in_bu': bool(req.get('in_bu')),
               'so_chung_tu': req.get('so_chung_tu', ''), 'ngay': req.get('ngay', ''), 'so_tem': res['so_tem'],
               'so_tem_da_in': res.get('so_tem_da_in', res['so_tem'] if res['ok'] else 0), 'ok': res['ok'], 'loi': res['loi'], 'dong_da_danh_dau': []}
@@ -261,7 +294,7 @@ def process_job(lenh_txt, dry=False, web=False):
             result['dong_da_danh_dau'] = mark_done([int(x) for x in req['dong']], done_codes)
         except Exception as e:
             result['loi'] = ((result['loi'] + ' · ') if result['loi'] else 'in xong ') + f'nhưng chưa đánh dấu được trên Sheet: {e}'
-    keep = not expired and not res['ok'] and not res.get('da_gui')  # chưa tới máy in → thử lại lần sau
+    keep = not expired and not res['ok'] and not res.get('da_gui') and not res.get('bo')  # chưa tới máy in → thử lại lần sau
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return result, keep
 
@@ -329,8 +362,8 @@ def thu(items, mau=None, in_that=False):
     import main as hnc
     if not items or len(items) > THU_MAX:
         return {'ok': False, 'loi': f'cần 1–{THU_MAX} mã dạng MÃ/SIZE'}
-    if mau and mau not in ('A', 'B', 'C', 'QR', 'goc'):
-        return {'ok': False, 'loi': 'mẫu phải là A, B, C, QR hoặc goc'}
+    if mau and mau not in ('A', 'B', 'C', 'QR', 'goc', '23x23'):
+        return {'ok': False, 'loi': 'mẫu phải là A, B, C, QR, goc hoặc 23x23'}
     sp = gspread.service_account(filename=os.path.join(ROOT, 'credentials.json')).open_by_key(SHEET_ID).worksheet('SANPHAM').get_all_values()
     head = [h.strip() for h in sp[1]]  # SANPHAM: tên cột kỹ thuật ở hàng 2 (luật 4)
     need = ('product_code', 'product_name', 'product_color', 'product_price', 'web_url')

@@ -12,6 +12,7 @@ import label_render  # noqa: E402
 import label_print  # noqa: E402
 
 label_print.health_log.ghi = lambda *a, **k: None  # test không ghi sổ trực ca thật
+PRINT_REAL = label_print.print_records  # bản thật (các đoạn dưới thay bằng bản giả)
 
 fails = []
 
@@ -62,7 +63,7 @@ calls = {'print': 0, 'mark': []}
 
 
 def fake_print(ok, loi='', da_gui=None):
-    def _p(records, kho, dry=False):
+    def _p(records, kho, dry=False, **k):
         calls['print'] += 1
         return {'ok': ok, 'so_tem': sum(int(r['F6']) for r in records), 'loi': loi, 'da_gui': ok if da_gui is None else da_gui}
     return _p
@@ -161,6 +162,61 @@ label_print.poll_web()
 eq('web: lệnh quá 30 phút → không in, kq ok false giu false (ra khỏi hàng)', [calls['print'] - p0, WEB['kq'][-1]['ket_qua']['ok'], WEB['kq'][-1]['giu']], [0, False, False])
 WEB['lay'] = {'ok': False, 'error': 'test'}
 web_commands._env = _env0
+
+# 12/12 tem nhỏ 23×23 (DK-11221): mẫu riêng + kiểm khổ cuộn trước khi in (máy giả, không gửi máy thật)
+REC23 = {'QR code': 'https://giayhainancy.vn/product/TH2040D?s=40', 'Code128': 'TH2040D40', 'F6': '2'}
+im23 = label_render.render_label(REC23, '15E', '23x23')
+eq('tem 23x23: ảnh 1-bit 202x202', (im23.size, im23.mode), ((202, 202), '1'))
+bb = im23.point(lambda v: 255 - v).getbbox()
+eq('tem 23x23: QR cách mép trên 6, mã liền size sát đáy (chân chữ cách đáy 8)', [bb[1], 185 <= bb[3] <= 202], [6, True])
+qr_cols = [x for x in range(202) if im23.getpixel((x, 10)) == 0]
+eq('tem 23x23: QR 33 ô × 4 điểm, căn giữa', [min(qr_cols), max(qr_cols)], [35, 166])
+
+
+def status(width, st=0x00):
+    b = bytearray(32)
+    b[0:3] = b'\x80\x20\x42'
+    b[10], b[11], b[18], b[19] = width, 0x0B, st, 0x00
+    return bytes(b)
+
+
+class FakePrinter:
+    def __init__(self, width):
+        self.width, self.out, self.q = width, [], []
+
+    def write(self, data):
+        self.out.append(data)
+        self.q.append(status(self.width) if data == label_print.STATUS_REQ else status(self.width, 0x01))  # 0x01 = in xong
+
+    def read(self):
+        return self.q.pop(0) if self.q else b''
+
+    def dispose(self):
+        pass
+
+
+import brother_ql.backends.helpers as bqh  # noqa: E402
+fp0, bf0 = label_print.find_printer, bqh.backend_factory
+label_print.find_printer = lambda: 'usb://0x04f9:0x2042'
+for may, giay, ok, n_ghi in [(62, '23x23', False, 1), (23, '62x29', False, 1), (23, '23x23', True, 2), (62, None, True, 2)]:
+    fake = FakePrinter(may)
+    bqh.backend_factory = lambda _b, f=fake: {'backend_class': lambda ident: f}
+    r = PRINT_REAL([dict(REC23)], '15E', giay=giay)
+    eq(f'máy lắp cuộn {may} · lệnh {giay}: ok {ok}, {n_ghi} lần ghi USB', [r['ok'], len(fake.out)], [ok, n_ghi])
+    if not ok:
+        eq(f'cuộn lệch ({may}/{giay}) → báo thay cuộn, không giữ lệnh', [r['loi'].startswith('Thay cuộn'), r.get('bo'), r.get('da_gui')],
+           [True, True, None])
+eq('lệnh 23x23 máy lắp 62 → chữ báo đúng', label_print.media_check(FakePrinter(62), '23x23'), 'Thay cuộn 23×23 (DK-11221) rồi bấm In lại')
+eq('máy không trả trạng thái → in như cũ', label_print.media_check(type('S', (FakePrinter,), {'read': lambda self: b''})(62), '23x23', timeout=0.2), '')
+label_print.find_printer, bqh.backend_factory = fp0, bf0
+seen = {}
+pr0 = label_print.print_records
+label_print.print_records = lambda recs, kho, dry=False, giay=None, **k: (seen.update(giay=giay), {'ok': False, 'so_tem': 2, 'loi': 'Thay cuộn', 'bo': True})[1]
+j23 = json.loads(job())
+j23['giay'] = '23x23'
+res, keep = label_print.process_job(json.dumps(j23), web=True)
+eq('lệnh có giay → chuyển cho in; cuộn lệch → không giữ lệnh', [seen['giay'], res['ok'], keep], ['23x23', False, False])
+label_print.print_records = pr0
 
 if fails:
     sys.exit(1)
