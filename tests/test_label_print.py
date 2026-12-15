@@ -171,10 +171,10 @@ web_commands._env = _env0
 REC23 = {'QR code': 'https://giayhainancy.vn/product/TH2040D?s=40', 'Code128': 'TH2040D40', 'F6': '2'}
 im23 = label_render.render_label(REC23, '15E', '23x23')
 eq('tem 23x23: ảnh 1-bit 240x202', (im23.size, im23.mode), ((240, 202), '1'))
-qr_box = im23.crop((0, 0, 200, 202)).point(lambda v: 255 - v).getbbox()
-eq('tem 23x23: QR 33 ô × 6 điểm, sát trái, cách trên 2', qr_box, (0, 2, 198, 200))
+qr_box = im23.crop((0, 0, 240, 176)).point(lambda v: 255 - v).getbbox()
+eq('tem 23x23: QR 29 ô × 6 điểm, căn giữa, sát mép trên', qr_box, (33, 0, 207, 174))
 
-# Mã dài: chữ dọc không đè QR (QR hết ở cột 197), không tràn; đọc lại QR từ ảnh bằng bộ đọc có sẵn của macOS (CoreImage qua swiftc)
+# Mã dài: chữ dưới QR không đè QR (QR hết ở dòng 173), không tràn; đọc lại QR từ ảnh bằng bộ đọc có sẵn của macOS (CoreImage qua swiftc)
 SWIFT_QR = '''import CoreImage
 import Foundation
 let det = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!
@@ -185,12 +185,15 @@ for p in CommandLine.arguments.dropFirst() {
 '''
 with tempfile.TemporaryDirectory() as tam:
     files, links = [], []
-    for ma, size in [('TH2040D', '40'), ('SR005K', '40'), ('DHU14143D', '43')]:
+    for ma, size in [('SR005N', '38'), ('DHU14143D', '43'), ('KHOABAMNUT80M', '40'), ('MADAIQUA53BYTE-ABCDE', '40')]:
         link = f'https://giayhainancy.vn/product/{ma}?s={size}'
         im = label_render.render_label({'QR code': link, 'Code128': ma + size}, '', '23x23')
-        chu = im.crop((198, 0, 240, 202)).point(lambda v: 255 - v).getbbox()
-        eq(f'tem 23x23 {ma}{size}: chữ cách QR ≥ 10, sát phải, canh giữa dọc',
-           [chu[0] >= 10, chu[2] >= 41, abs(chu[1] - (202 - chu[3])) <= 4], [True, True, True])
+        day = 165 if len(link) > 53 else 174  # link dài → QR phiên bản 4, 5 điểm / ô
+        o_qr = im.crop((0, 0, 240, 176)).point(lambda v: 255 - v).getbbox()
+        eq(f'tem 23x23 {ma}{size}: QR {day} điểm, căn giữa', o_qr, ((240 - day) // 2, 0, (240 - day) // 2 + day, day))
+        chu = im.crop((0, 176, 240, 202)).point(lambda v: 255 - v).getbbox()
+        eq(f'tem 23x23 {ma}{size}: chữ cách QR, căn giữa, nằm trong tem',
+           [chu[1] >= 4, chu[0] >= 2, chu[2] <= 238, abs(chu[0] - (240 - chu[2])) <= 4], [True] * 4)
         giay = Image.new('L', (272, 272), 255)  # cả miếng tem 23 mm: viền giấy trắng quanh vùng in
         giay.paste(im, (16, 40))
         files.append(os.path.join(tam, ma + '.png'))
@@ -244,7 +247,7 @@ for may, giay, ok, n_ghi in [(62, '23x23', False, 1), (23, '62x29', False, 1), (
         ras.frombytes(b''.join(fake.out[1][i + k * 93 + 3:i + k * 93 + 93] for k in range(dong)))
         box = ras.transpose(Image.FLIP_LEFT_RIGHT).getbbox()
         if giay:
-            eq('23x23 raster: cột 424 → 664 (mép phải cách 56 điểm)', [box[0], 720 - box[2] in (56, 57)], [424, True])
+            eq('23x23 raster: QR cột 457 → 631 (ô in 424 → 664, mép phải cách 56 điểm)', (box[0], box[2]), (424 + 33, 720 - 56 - 33))
         else:
             goc = label_render.render_label(REC23, '15E').point(lambda v: 255 - v).getbbox()
             eq('62x29 raster: giữ lề phải 12 điểm như thư viện', box, (goc[0] + 12, goc[1], goc[2] + 12, goc[3]))

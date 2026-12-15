@@ -202,9 +202,9 @@ def _render_new(rec, kho, mau):
 
 
 def _render_23(rec):
-    """Tem nhỏ 23×23 (khớp xem trước web), ảnh 240 × 202: QR phiên bản 4 mức M, 6 điểm / ô = 198 px, sát mép trái, cách mép trên 2 ·
-    bên phải: Code128 (mã liền size) chữ đậm xoay đọc từ trên xuống, sát mép phải, canh giữa dọc, cỡ 34 thu dần bước 2 tới 14
-    cho dài ≤ 198 (15/12 anh Kha chê tem thật "nhỏ và lệch")."""
+    """Tem nhỏ 23×23 (khớp xem trước web), ảnh 240 × 202: QR phiên bản 3 mức L, 6 điểm / ô = 174 px, căn giữa ngang, sát mép trên;
+    link dài quá 53 byte thì phiên bản 4 mức M, 5 điểm / ô = 165 px · dưới QR: Code128 (mã liền size) chữ đậm, căn giữa,
+    chân chữ y 201, cỡ 26 thu dần bước 2 tới 14 cho rộng ≤ 232 (15/12 anh Kha: "cái mã nằm dưới QR")."""
     import segno
     W, H = DOTS_NHO
     img = Image.new('L', DOTS_NHO, 255)
@@ -212,20 +212,19 @@ def _render_23(rec):
     qr = str(rec.get('QR code', '')).strip()
     code = str(rec.get('Code128', '')).strip()
     if qr:
-        for y, row in enumerate(segno.make(qr, error='m', version=4, boost_error=False).matrix):
+        ver, muc, o = (3, 'l', 6) if len(qr.encode()) <= 53 else (4, 'm', 5)  # 53 byte = sức chứa phiên bản 3 mức L
+        m = segno.make(qr, error=muc, version=ver, boost_error=False).matrix
+        x0 = (W - len(m) * o) // 2
+        for y, row in enumerate(m):
             for x, on in enumerate(row):
                 if on:
-                    d.rectangle([x * 6, 2 + y * 6, x * 6 + 5, 2 + y * 6 + 5], fill=0)
+                    d.rectangle([x0 + x * o, y * o, x0 + x * o + o - 1, y * o + o - 1], fill=0)
     if code:
-        for s in range(34, 13, -2):
+        for s in range(26, 13, -2):
             f = _font(s)
-            if d.textlength(code, font=f) <= 198:
+            if d.textlength(code, font=f) <= W - 8:
                 break
-        x0, y0, x1, y1 = d.textbbox((0, 0), code, font=f, anchor='ls')
-        chu = Image.new('L', (x1 - x0, y1 - y0), 255)
-        ImageDraw.Draw(chu).text((-x0, -y0), code, font=f, fill=0, anchor='ls')
-        chu = chu.rotate(-90, expand=True)
-        img.paste(chu, (W - chu.width, (H - chu.height) // 2))
+        d.text((W // 2, H - 1), code, font=f, fill=0, anchor='ms')  # 'ms' = giữa ngang, chân chữ (baseline)
     return img.point(lambda v: 0 if v < 128 else 255, '1')
 
 
