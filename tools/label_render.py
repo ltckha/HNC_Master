@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 LABEL_ID = '62x29'          # brother_ql: nhãn cắt sẵn 62 × 29 mm
 DOTS = (696, 271)           # vùng in của nhãn 62x29 ở 300 dpi (brother_ql dots_printable)
 GIAY_NHO = '23x23'          # tem nhỏ dán phụ 23 × 23 mm (DK-11221), anh Kha 12/12 — lệnh web có "giay":"23x23"
-DOTS_NHO = (202, 202)       # vùng in nhãn 23x23 (brother_ql dots_printable)
+DOTS_NHO = (240, 202)       # ô in nhãn 23x23 (thư viện khai 202 × 202, lệch phải ~33 điểm so với cuộn thật — đo tem in 15/12)
+LE_PHAI_NHO = 56            # mép phải ô in 23x23 cách mép phải đầu in (điểm, 300 dpi; thư viện khai 42). Tem còn lệch PHẢI thì tăng, lệch TRÁI thì giảm (12 điểm ≈ 1 mm)
 GIAY = {LABEL_ID: (62, 'DK-11209'), GIAY_NHO: (23, 'DK-11221')}  # khổ giấy → bề rộng cuộn (mm, máy in báo) + mã cuộn
 PAPER_PT = (175.7, 81.8)    # khung mẫu P-touch
 FONT_PATHS = [('/System/Library/Fonts/Helvetica.ttc', 1), ('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 0)]  # chữ đậm (anh Kha 18/10)
@@ -201,9 +202,9 @@ def _render_new(rec, kho, mau):
 
 
 def _render_23(rec):
-    """Tem nhỏ 23×23 (anh Kha 12/12, khớp xem trước web): QR phiên bản 4 mức M, 5 điểm / ô = 165 px, căn giữa ngang,
-    cách mép trên 2 · dưới: Code128 (mã liền size) chữ đậm, cỡ 26 thu dần tới 14 cho vừa rộng 194, chân chữ cách đáy 2
-    (15/12 anh Kha: "mã lớn quá QR bị nhỏ" — trước đó 4 điểm / ô, chữ cỡ 40)."""
+    """Tem nhỏ 23×23 (khớp xem trước web), ảnh 240 × 202: QR phiên bản 4 mức M, 6 điểm / ô = 198 px, sát mép trái, cách mép trên 2 ·
+    bên phải: Code128 (mã liền size) chữ đậm xoay đọc từ trên xuống, sát mép phải, canh giữa dọc, cỡ 34 thu dần bước 2 tới 14
+    cho dài ≤ 198 (15/12 anh Kha chê tem thật "nhỏ và lệch")."""
     import segno
     W, H = DOTS_NHO
     img = Image.new('L', DOTS_NHO, 255)
@@ -211,18 +212,20 @@ def _render_23(rec):
     qr = str(rec.get('QR code', '')).strip()
     code = str(rec.get('Code128', '')).strip()
     if qr:
-        q = segno.make(qr, error='m', version=4, boost_error=False)
-        x0 = (W - 33 * 5) // 2
-        for y, row in enumerate(q.matrix):
+        for y, row in enumerate(segno.make(qr, error='m', version=4, boost_error=False).matrix):
             for x, on in enumerate(row):
                 if on:
-                    d.rectangle([x0 + x * 5, 2 + y * 5, x0 + x * 5 + 4, 2 + y * 5 + 4], fill=0)
+                    d.rectangle([x * 6, 2 + y * 6, x * 6 + 5, 2 + y * 6 + 5], fill=0)
     if code:
-        for s in range(26, 13, -2):  # như web: 26 → 14, bước 2
+        for s in range(34, 13, -2):
             f = _font(s)
-            if d.textlength(code, font=f) <= W - 8:
+            if d.textlength(code, font=f) <= 198:
                 break
-        d.text((W // 2, H - 2), code, font=f, fill=0, anchor='ms')  # 'ms' = giữa ngang, chân chữ (baseline)
+        x0, y0, x1, y1 = d.textbbox((0, 0), code, font=f, anchor='ls')
+        chu = Image.new('L', (x1 - x0, y1 - y0), 255)
+        ImageDraw.Draw(chu).text((-x0, -y0), code, font=f, fill=0, anchor='ls')
+        chu = chu.rotate(-90, expand=True)
+        img.paste(chu, (W - chu.width, (H - chu.height) // 2))
     return img.point(lambda v: 0 if v < 128 else 255, '1')
 
 

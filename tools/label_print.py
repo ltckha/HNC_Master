@@ -89,6 +89,12 @@ def wait_done(printer, timeout):
     return f'máy in không báo xong sau {int(timeout)} giây'
 
 
+def fix_small_label_specs():
+    """Ghi đè khổ 23x23 của brother_ql trong bộ nhớ (không sửa thư viện): ô in + lề phải đo từ tem thật. 62x29 giữ nguyên."""
+    from brother_ql.conversion import label_type_specs  # convert() đọc bảng này, không đọc labels.py
+    label_type_specs[label_render.GIAY_NHO].update(dots_printable=label_render.DOTS_NHO, right_margin_dots=label_render.LE_PHAI_NHO)
+
+
 def media_check(printer, giay, timeout=3.0):
     """Hỏi máy khổ cuộn đang lắp (ESC i S → byte 10 = bề rộng mm). Trả '' nếu khớp / không đọc được (giữ như cũ),
     chuỗi lỗi nếu lệch (12/12: lệnh 23x23 mà máy lắp cuộn 62 hoặc ngược lại → không in)."""
@@ -149,6 +155,7 @@ def print_records(records, kho, dry=False, mau=None, out_dir='/tmp', giay=None):
         from brother_ql.backends.helpers import send
     except ImportError as e:
         return {'ok': False, 'so_tem': len(images), 'loi': f'thiếu thư viện brother_ql ({e})'}
+    fix_small_label_specs()
     ident = find_printer()
     if not ident:
         return {'ok': False, 'so_tem': len(images), 'loi': ERR_HINT}

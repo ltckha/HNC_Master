@@ -170,13 +170,11 @@ web_commands._env = _env0
 # 12/12 tem nhỏ 23×23 (DK-11221): mẫu riêng + kiểm khổ cuộn trước khi in (máy giả, không gửi máy thật)
 REC23 = {'QR code': 'https://giayhainancy.vn/product/TH2040D?s=40', 'Code128': 'TH2040D40', 'F6': '2'}
 im23 = label_render.render_label(REC23, '15E', '23x23')
-eq('tem 23x23: ảnh 1-bit 202x202', (im23.size, im23.mode), ((202, 202), '1'))
-bb = im23.point(lambda v: 255 - v).getbbox()
-eq('tem 23x23: QR cách mép trên 2, chân chữ cách đáy 2', [bb[1], 199 <= bb[3] <= 202], [2, True])
-qr_cols = [x for x in range(202) if im23.getpixel((x, 10)) == 0]
-eq('tem 23x23: QR 33 ô × 5 điểm, căn giữa', [min(qr_cols), max(qr_cols)], [18, 182])
+eq('tem 23x23: ảnh 1-bit 240x202', (im23.size, im23.mode), ((240, 202), '1'))
+qr_box = im23.crop((0, 0, 200, 202)).point(lambda v: 255 - v).getbbox()
+eq('tem 23x23: QR 33 ô × 6 điểm, sát trái, cách trên 2', qr_box, (0, 2, 198, 200))
 
-# Mã dài: chữ không đè QR (QR hết ở 166), không tràn ngang; đọc lại QR từ ảnh bằng bộ đọc có sẵn của macOS (CoreImage qua swiftc)
+# Mã dài: chữ dọc không đè QR (QR hết ở cột 197), không tràn; đọc lại QR từ ảnh bằng bộ đọc có sẵn của macOS (CoreImage qua swiftc)
 SWIFT_QR = '''import CoreImage
 import Foundation
 let det = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!
@@ -190,10 +188,11 @@ with tempfile.TemporaryDirectory() as tam:
     for ma, size in [('TH2040D', '40'), ('SR005K', '40'), ('DHU14143D', '43')]:
         link = f'https://giayhainancy.vn/product/{ma}?s={size}'
         im = label_render.render_label({'QR code': link, 'Code128': ma + size}, '', '23x23')
-        chu = im.crop((0, 167, 202, 202)).point(lambda v: 255 - v).getbbox()
-        eq(f'tem 23x23 {ma}{size}: chữ cách QR, nằm trong tem', [chu[1] >= 5, chu[0] >= 2, chu[2] <= 200], [True, True, True])
+        chu = im.crop((198, 0, 240, 202)).point(lambda v: 255 - v).getbbox()
+        eq(f'tem 23x23 {ma}{size}: chữ cách QR ≥ 10, sát phải, canh giữa dọc',
+           [chu[0] >= 10, chu[2] >= 41, abs(chu[1] - (202 - chu[3])) <= 4], [True, True, True])
         giay = Image.new('L', (272, 272), 255)  # cả miếng tem 23 mm: viền giấy trắng quanh vùng in
-        giay.paste(im, (35, 35))
+        giay.paste(im, (16, 40))
         files.append(os.path.join(tam, ma + '.png'))
         giay.save(files[-1])
         links.append(link)
@@ -239,6 +238,16 @@ for may, giay, ok, n_ghi in [(62, '23x23', False, 1), (23, '62x29', False, 1), (
     bqh.backend_factory = lambda _b, f=fake: {'backend_class': lambda ident: f}
     r = PRINT_REAL([dict(REC23)], '15E', giay=giay)
     eq(f'máy lắp cuộn {may} · lệnh {giay}: ok {ok}, {n_ghi} lần ghi USB', [r['ok'], len(fake.out)], [ok, n_ghi])
+    if ok:  # raster thật gửi máy: mỗi dòng 'g' 00 5A + 90 byte = 720 điểm, lật ngang
+        i, dong = fake.out[1].index(b'g\x00\x5a'), 202 if giay else 271
+        ras = Image.new('1', (720, dong))
+        ras.frombytes(b''.join(fake.out[1][i + k * 93 + 3:i + k * 93 + 93] for k in range(dong)))
+        box = ras.transpose(Image.FLIP_LEFT_RIGHT).getbbox()
+        if giay:
+            eq('23x23 raster: cột 424 → 664 (mép phải cách 56 điểm)', [box[0], 720 - box[2] in (56, 57)], [424, True])
+        else:
+            goc = label_render.render_label(REC23, '15E').point(lambda v: 255 - v).getbbox()
+            eq('62x29 raster: giữ lề phải 12 điểm như thư viện', box, (goc[0] + 12, goc[1], goc[2] + 12, goc[3]))
     if not ok:
         eq(f'cuộn lệch ({may}/{giay}) → báo thay cuộn, không giữ lệnh', [r['loi'].startswith('Thay cuộn'), r.get('bo'), r.get('da_gui')],
            [True, True, None])
