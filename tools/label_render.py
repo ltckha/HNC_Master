@@ -201,8 +201,9 @@ def _render_new(rec, kho, mau):
 
 
 def _render_23(rec):
-    """Tem nhỏ 23×23 (anh Kha 12/12, khớp xem trước web): QR phiên bản 4 mức M, 4 điểm / ô = 132 px, căn giữa ngang,
-    cách mép trên 6 · dưới: Code128 (mã liền size) chữ đậm, cỡ 40 thu dần cho vừa rộng 194, chân chữ cách đáy 8."""
+    """Tem nhỏ 23×23 (anh Kha 12/12, khớp xem trước web): QR phiên bản 4 mức M, 5 điểm / ô = 165 px, căn giữa ngang,
+    cách mép trên 2 · dưới: Code128 (mã liền size) chữ đậm, cỡ 26 thu dần tới 14 cho vừa rộng 194, chân chữ cách đáy 2
+    (15/12 anh Kha: "mã lớn quá QR bị nhỏ" — trước đó 4 điểm / ô, chữ cỡ 40)."""
     import segno
     W, H = DOTS_NHO
     img = Image.new('L', DOTS_NHO, 255)
@@ -211,17 +212,17 @@ def _render_23(rec):
     code = str(rec.get('Code128', '')).strip()
     if qr:
         q = segno.make(qr, error='m', version=4, boost_error=False)
-        x0 = (W - 33 * 4) // 2
+        x0 = (W - 33 * 5) // 2
         for y, row in enumerate(q.matrix):
             for x, on in enumerate(row):
                 if on:
-                    d.rectangle([x0 + x * 4, 6 + y * 4, x0 + x * 4 + 3, 6 + y * 4 + 3], fill=0)
+                    d.rectangle([x0 + x * 5, 2 + y * 5, x0 + x * 5 + 4, 2 + y * 5 + 4], fill=0)
     if code:
-        for s in range(40, 15, -2):  # như web: 40 → 16, bước 2
+        for s in range(26, 13, -2):  # như web: 26 → 14, bước 2
             f = _font(s)
             if d.textlength(code, font=f) <= W - 8:
                 break
-        d.text((W // 2, H - 8), code, font=f, fill=0, anchor='ms')  # 'ms' = giữa ngang, chân chữ (baseline)
+        d.text((W // 2, H - 2), code, font=f, fill=0, anchor='ms')  # 'ms' = giữa ngang, chân chữ (baseline)
     return img.point(lambda v: 0 if v < 128 else 255, '1')
 
 

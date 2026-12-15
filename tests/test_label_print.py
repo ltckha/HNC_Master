@@ -2,12 +2,16 @@
 Chạy: venv/bin/python tests/test_label_print.py"""
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from datetime import datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from PIL import Image  # noqa: E402
 import label_render  # noqa: E402
 import label_print  # noqa: E402
 
@@ -168,9 +172,41 @@ REC23 = {'QR code': 'https://giayhainancy.vn/product/TH2040D?s=40', 'Code128': '
 im23 = label_render.render_label(REC23, '15E', '23x23')
 eq('tem 23x23: ảnh 1-bit 202x202', (im23.size, im23.mode), ((202, 202), '1'))
 bb = im23.point(lambda v: 255 - v).getbbox()
-eq('tem 23x23: QR cách mép trên 6, mã liền size sát đáy (chân chữ cách đáy 8)', [bb[1], 185 <= bb[3] <= 202], [6, True])
+eq('tem 23x23: QR cách mép trên 2, chân chữ cách đáy 2', [bb[1], 199 <= bb[3] <= 202], [2, True])
 qr_cols = [x for x in range(202) if im23.getpixel((x, 10)) == 0]
-eq('tem 23x23: QR 33 ô × 4 điểm, căn giữa', [min(qr_cols), max(qr_cols)], [35, 166])
+eq('tem 23x23: QR 33 ô × 5 điểm, căn giữa', [min(qr_cols), max(qr_cols)], [18, 182])
+
+# Mã dài: chữ không đè QR (QR hết ở 166), không tràn ngang; đọc lại QR từ ảnh bằng bộ đọc có sẵn của macOS (CoreImage qua swiftc)
+SWIFT_QR = '''import CoreImage
+import Foundation
+let det = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!
+for p in CommandLine.arguments.dropFirst() {
+  let img = CIImage(contentsOf: URL(fileURLWithPath: p))!
+  print((det.features(in: img).first as? CIQRCodeFeature)?.messageString ?? "KHONG_DOC_DUOC")
+}
+'''
+with tempfile.TemporaryDirectory() as tam:
+    files, links = [], []
+    for ma, size in [('TH2040D', '40'), ('SR005K', '40'), ('DHU14143D', '43')]:
+        link = f'https://giayhainancy.vn/product/{ma}?s={size}'
+        im = label_render.render_label({'QR code': link, 'Code128': ma + size}, '', '23x23')
+        chu = im.crop((0, 167, 202, 202)).point(lambda v: 255 - v).getbbox()
+        eq(f'tem 23x23 {ma}{size}: chữ cách QR, nằm trong tem', [chu[1] >= 5, chu[0] >= 2, chu[2] <= 200], [True, True, True])
+        giay = Image.new('L', (272, 272), 255)  # cả miếng tem 23 mm: viền giấy trắng quanh vùng in
+        giay.paste(im, (35, 35))
+        files.append(os.path.join(tam, ma + '.png'))
+        giay.save(files[-1])
+        links.append(link)
+    if shutil.which('swiftc'):
+        src = os.path.join(tam, 'doc_qr.swift')
+        with open(src, 'w') as f:
+            f.write(SWIFT_QR)
+        doc = os.path.join(tam, 'doc_qr')  # biên dịch rồi chạy: `swift file.swift` bản 5.4 truyền sai tham số
+        subprocess.run(['swiftc', src, '-o', doc], check=True, capture_output=True, timeout=120)
+        p = subprocess.run([doc] + files, capture_output=True, text=True, timeout=60)
+        eq('tem 23x23: đọc lại QR từ ảnh ra đúng link', p.stdout.split() or p.stderr[-300:], links)
+    else:
+        print('(bỏ qua đọc lại QR: máy không có swiftc)')
 
 
 def status(width, st=0x00):
