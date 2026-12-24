@@ -1947,6 +1947,7 @@ def process_export_task(choice, loader):
             return
         san_web = du_lieu_san_web()  # 1 lần gọi /api/san/mac: bo_qua + mo_ta_duyet + anh_nghi (None = giữ luật Mac cũ)
         tren_san = tren_san | ma_khong_dang_san('shopee' if choice == 2 else 'tiktok', san_web)  # mã anh cố ý không đăng = coi như đã có
+        tren_san = tren_san | ma_an_web(san_web)  # mẫu đang ẩn trên web: web Đăng mới chỉ lấy visible = 1 → Mac cũng bỏ
 
     for rel_idx in range(data_start_row, len(df_raw)):
         row = df_raw.iloc[rel_idx]
@@ -4550,6 +4551,20 @@ def du_lieu_san_web():
     if out is None:
         print(f"⚠️ Không lấy được dữ liệu sàn từ web ({loi}) → dùng luật Mac cũ: mô tả theo Sheet, chưa xét ảnh nghi tách nền / mã không đăng.")
     return out
+
+
+def ma_an_web(san_web):
+    """Mẫu đang ẩn trên web (products.visible = 0, web tự tính khi đồng bộ) — web Đăng mẫu mới chỉ xét visible = 1
+    (marketplaces.ts sanDu), Mac loại giống vậy (luật 15). Web chưa gửi danh sách `an` → không loại mã nào, báo 1 dòng."""
+    if san_web is None:
+        return set()
+    if not isinstance(san_web.get('an'), list):
+        print("⚠️ Web chưa trả danh sách mẫu đang ẩn → chưa loại mẫu ẩn khỏi Đăng mới.")
+        return set()
+    an = {str(x).strip().upper() for x in san_web['an'] if str(x).strip()}
+    if an:
+        print(f"🙈 Bỏ {len(an)} mẫu đang ẩn trên web.")
+    return an
 
 
 def ma_khong_dang_san(kenh, san_web):

@@ -215,7 +215,7 @@ def ma_cho_duyet():
 
 
 def san_mac():
-    """POST /api/san/mac (khoá Mac, chỉ đọc) → (dict {mo_ta_duyet, anh_nghi, bo_qua: {shopee, tiktok}, luat} | None, lỗi)."""
+    """POST /api/san/mac (khoá Mac, chỉ đọc) → (dict {mo_ta_duyet, anh_nghi, bo_qua: {shopee, tiktok}, an (mẫu ẩn web, 24/12), luat} | None, lỗi)."""
     luc = _luc()
     r, loi = _post('/api/san/mac', {'luc': luc, 'nguon': 'mac'}, luc)
     if r is None:
