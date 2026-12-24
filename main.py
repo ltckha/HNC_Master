@@ -141,8 +141,15 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 PENDING_INFO_COLUMNS = ("Tên Ngành Hàng", "product_price")
 # Tác vụ bỏ qua mã chưa bổ sung: 1 web đăng mới, 2 Shopee đăng mới, 3 TikTok đăng mới, 4 MISA danh mục, 5 web tồn, 8 MISA phiếu nhập
 PENDING_INFO_SKIP_TASKS = {1, 2, 3, 4, 5, 8}
-# MISA nhập kho: dòng chưa có số hoá đơn (so_hd) chờ 3 ngày rồi mới xuất "giá tạm" — giống bot (MISA_WAIT_DAYS, anh Kha 17/10)
-MISA_WAIT_DAYS = 3
+# MISA nhập kho: dòng chưa có số hoá đơn (so_hd) chờ MISA_WAIT_DAYS ngày rồi mới xuất "giá tạm". Khớp web misa_receipts.ts (luật 15):
+# 13/11 anh Kha: chưa có HĐ vẫn xuất ngay (giá tạm) để nhập MISA bán được; HĐ về khác giá → web "Hoá đơn NCC → sửa phiếu". Trước: 3 ngày (17/10)
+MISA_WAIT_DAYS = 0
+
+
+def misa_cho_hoa_don(so_hd, age_days):
+    """True = dòng chưa có số HĐ và còn trong hạn chờ → chưa xuất. Như web: chờ khi ngày chứng từ > hôm nay − MISA_WAIT_DAYS
+    (age_days < MISA_WAIT_DAYS); 0 ngày = chỉ chứng từ ghi ngày tương lai mới chờ. Ngày không đọc được → không chờ."""
+    return not so_hd and age_days is not None and age_days < MISA_WAIT_DAYS
 
 
 def clean_code(value):
@@ -2794,12 +2801,12 @@ def process_export_task(choice, loader):
                 continue
 
             # Chờ hoá đơn: chưa có số HĐ thì đợi MISA_WAIT_DAYS ngày, quá hạn mới xuất "giá tạm" (giống bot)
-            age_days = 99
+            age_days = None
             try:
                 age_days = (datetime.now().date() - datetime.strptime(doc_date[:10], '%d/%m/%Y').date()).days
             except ValueError:
                 pass
-            if not so_hd and age_days <= MISA_WAIT_DAYS:
+            if misa_cho_hoa_don(so_hd, age_days):
                 row_status_list.append("")
                 waiting_hd.add(f"{doc_no} {doc_date}")
                 continue
@@ -2870,7 +2877,7 @@ def process_export_task(choice, loader):
             records_by_kho[kho_key].append(rec_valid)
 
         if waiting_hd:
-            print(f"⏳ Chờ hoá đơn (≤ {MISA_WAIT_DAYS} ngày, chưa xuất): {', '.join(sorted(waiting_hd))}")
+            print(f"⏳ Chờ hoá đơn (chứng từ ghi ngày sau hôm nay − {MISA_WAIT_DAYS} ngày, chưa xuất): {', '.join(sorted(waiting_hd))}")
         if warning_rows:
             warn_msg = "\n".join(warning_rows)
             if HAS_RICH:
